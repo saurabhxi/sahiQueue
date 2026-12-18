@@ -1,86 +1,108 @@
-import React, { useEffect, useState } from "react";
-import Navbar from "./components/Navbar";
-import Hero from "./components/Hero";
-import StageDemo from "./components/StageDemo";
-import LandingSections from "./components/LandingSections";
-import { INITIAL_QUEUE, STORAGE_KEY } from "./data/mockData";
+import React, { useState, useEffect, useCallback } from "react";
+import Shell from "./components/Shell";
+import HomePage from "./pages/HomePage";
+import PreCheckPage from "./pages/PreCheckPage";
+import PreviewsPage from "./pages/PreviewsPage";
+import StatusPage from "./pages/StatusPage";
+import OperatorPage from "./pages/OperatorPage";
 
-function loadInitialTokens() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return INITIAL_QUEUE;
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : INITIAL_QUEUE;
-  } catch {
-    return INITIAL_QUEUE;
-  }
+function parseHash() {
+  const raw = window.location.hash.replace(/^#/, "") || "/";
+  const [pathPart, queryPart = ""] = raw.split("?");
+  const route = pathPart.startsWith("/") ? pathPart : `/${pathPart}`;
+  return { route, queryParams: new URLSearchParams(queryPart) };
 }
 
 export default function App() {
-  const [tokens, setTokens] = useState(loadInitialTokens);
-  const [autoStartSignal, setAutoStartSignal] = useState(0);
+  const [loc, setLoc] = useState(() => parseHash());
+
+  const [dark, setDark] = useState(() => {
+    try {
+      const saved = localStorage.getItem("sq_theme");
+      if (saved === "dark") return true;
+      if (saved === "light") return false;
+      return window.matchMedia("(prefers-color-scheme: dark)").matches;
+    } catch {
+      return false;
+    }
+  });
+
+  const [lang, setLang] = useState(() => {
+    try {
+      return localStorage.getItem("sq_lang") === "hi" ? "hi" : "en";
+    } catch {
+      return "en";
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", dark);
+    try {
+      localStorage.setItem("sq_theme", dark ? "dark" : "light");
+    } catch {}
+  }, [dark]);
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(tokens));
-    } catch {
-      // Ignore storage quota / privacy mode errors
-    }
-  }, [tokens]);
+      localStorage.setItem("sq_lang", lang);
+    } catch {}
+  }, [lang]);
 
-  const scrollToDemo = () => {
-    document.getElementById("demo")?.scrollIntoView({ behavior: "smooth" });
-  };
-
-  const handleStartAutoDemo = () => {
-    scrollToDemo();
-    setAutoStartSignal((n) => n + 1);
-  };
-
-  const handleIssueToken = (payload) => {
-    const maxNum = tokens.reduce((max, item) => {
-      const m = /SQ-UP-(\d+)/.exec(item.id);
-      return m ? Math.max(max, Number(m[1])) : max;
-    }, 103);
-
-    const newToken = {
-      id: `SQ-UP-${maxNum + 1}`,
-      ...payload,
+  useEffect(() => {
+    const onHash = () => {
+      setLoc(parseHash());
+      window.scrollTo({ top: 0, behavior: "instant" });
     };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
 
-    setTokens((prev) => [newToken, ...prev]);
-    return newToken;
-  };
+  const navigate = useCallback((target) => {
+    const nextHash = target.startsWith("#") ? target : `#${target}`;
+    if (window.location.hash === nextHash) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    window.location.hash = nextHash;
+  }, []);
 
-  const handleUpdateStatus = (tokenId, nextStatus) => {
-    setTokens((prev) =>
-      prev.map((item) =>
-        item.id === tokenId ? { ...item, status: nextStatus } : item,
-      ),
-    );
-  };
-
-  const handleResetQueue = () => {
-    setTokens(INITIAL_QUEUE);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_QUEUE));
-    } catch {
-      // Ignore storage errors
+  const renderPage = () => {
+    switch (loc.route) {
+      case "/check":
+        return (
+          <PreCheckPage
+            navigate={navigate}
+            queryParams={loc.queryParams}
+            lang={lang}
+          />
+        );
+      case "/previews":
+        return <PreviewsPage navigate={navigate} lang={lang} />;
+      case "/status":
+        return (
+          <StatusPage
+            navigate={navigate}
+            queryParams={loc.queryParams}
+            lang={lang}
+          />
+        );
+      case "/operator":
+        return <OperatorPage lang={lang} />;
+      default:
+        return <HomePage navigate={navigate} lang={lang} />;
     }
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F9FC] text-[#1E293B]">
-      <Navbar onJumpDemo={scrollToDemo} />
-      <Hero onStartDemo={scrollToDemo} onAutoDemo={handleStartAutoDemo} />
-      <StageDemo
-        tokens={tokens}
-        onIssueToken={handleIssueToken}
-        onUpdateStatus={handleUpdateStatus}
-        onResetQueue={handleResetQueue}
-        autoStartSignal={autoStartSignal}
-      />
-      <LandingSections onJumpDemo={scrollToDemo} />
-    </div>
+    <Shell
+      route={loc.route}
+      navigate={navigate}
+      dark={dark}
+      onToggleTheme={() => setDark((d) => !d)}
+      lang={lang}
+      onToggleLang={() => setLang((l) => (l === "en" ? "hi" : "en"))}
+    >
+      {renderPage()}
+    </Shell>
   );
 }
